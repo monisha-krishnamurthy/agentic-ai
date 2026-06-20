@@ -2,7 +2,7 @@ import os
 
 import pandas as pd
 import matplotlib
-matplotlib.use('Agg')
+matplotlib.use('Agg')  # Use non-interactive backend so charts don't open windows and block the script
 import matplotlib.pyplot as plt
 from IPython.display import Markdown, display
 from lesson_2_lib import (
@@ -19,30 +19,30 @@ from lesson_2_lib import (
 from openai import OpenAI
 from dotenv import load_dotenv
 
-# Load local .env into the environment (if present). Do NOT commit .env.
+# Load API keys from the .env file into environment variables
+# This keeps secrets out of the code — never hardcode API keys
 load_dotenv()
 
+# Use the smallest, fastest GPT-4.1 model for cost efficiency during experimentation
 MODEL = OpenAIModels.GPT_41_NANO
 
-
+# Initialize the OpenAI client using the API key from the .env file
 client = OpenAI(
-    api_key=os.getenv("OPENAI_API_KEY"),  # <-- Alternately, set as an environment variable (more secure)
+    api_key=os.getenv("OPENAI_API_KEY"),
 )
 
-# If using OpenAI's API endpoint
-# client = OpenAI()
-
-# View the data
+# Quick sanity check — preview the first 3 rows of raw sales data
 get_sales_data()[:3]
 
-# Load the simulated data
-# No changes needed in this cell
-
+# ── LOAD ALL DATASETS ──────────────────────────────────────────────────────────
+# Configure pandas to show all columns/rows without truncation for full visibility
 pd.set_option("display.max_columns", None)
 pd.set_option("display.max_rows", None)
 pd.set_option("display.width", None)
 pd.set_option("display.max_colwidth", None)
 
+# Load each synthetic dataset into both raw (list/dict) and DataFrame formats.
+# Raw format is used in prompts; DataFrame format is used for analysis and charts.
 sales_data = get_sales_data()
 sales_df = pd.DataFrame(sales_data)
 
@@ -55,30 +55,20 @@ weather_df = pd.DataFrame(weather_data)
 competitor_pricing_data = get_competitor_pricing_data()
 competitor_pricing_df = pd.DataFrame(competitor_pricing_data)
 
-# Show the sales data
-# No changes needed in this cell
-
+# ── EXPLORE THE DATA ───────────────────────────────────────────────────────────
+# Sort sales by product and date for easier reading
 sales_df = sales_df.sort_values(by=["product_id", "date"]).reset_index(drop=True)
 sales_df
 
-# Show the promotions data
-# No changes needed in this cell
-
 promotions_df
-
-# Show the weather data
-# No changes needed in this cell
 
 weather_df.head()
 
-# Show the competitor pricing data
-# No changes needed in this cell
-
 competitor_pricing_df
 
-# Graph the sales data
-# No changes needed in this cell
-
+# ── CHART 1: SALES OVER TIME ───────────────────────────────────────────────────
+# Plot quantity sold per product over time to visually spot spikes
+# Each product gets its own line so we can compare trends side by side
 import matplotlib.pyplot as plt
 
 plt.figure(figsize=(6, 4))
@@ -93,24 +83,23 @@ plt.ylim(0, sales_df["quantity"].max() + 10)
 plt.legend()
 plt.show()
 
-# Plot the weather data
-
+# ── CHART 2: WEATHER OVER TIME ─────────────────────────────────────────────────
+# Extract Celsius temperature from the nested dict structure in the weather data
+# Then plot temperature alongside weather condition labels (Rain, Clear, etc.)
+# This helps correlate weather events with sales spikes
 weather_df["temperature_c"] = weather_df["temperature"].apply(lambda x: x["celsius"])
-
 
 plt.figure(figsize=(6, 4))
 plt.plot(weather_df["date"], weather_df["temperature_c"])
 
-# For each day, add the value of "main" in text
+# Annotate each data point with the weather condition (e.g. "Rain", "Clear")
 for i, row in weather_df.iterrows():
-    # Add a transparent background to the text
     plt.text(
         row["date"],
         row["temperature_c"],
         row["conditions"]["main"],
-        backgroundcolor="white",
+        backgroundcolor="white",  # White background makes labels readable over the line
     )
-
 
 plt.xlabel("Date")
 plt.xticks(rotation=45)
@@ -118,8 +107,9 @@ plt.ylabel("Temperature")
 plt.title("Weather Data for Each Day")
 plt.show()
 
-# Plot the competitor pricing data
-
+# ── CHART 3: COMPETITOR PRICING ────────────────────────────────────────────────
+# Plot each competitor's price per product over time
+# Helps identify if a competitor price drop coincides with our sales spike
 plt.figure(figsize=(6, 4))
 for product in competitor_pricing_df["product"].unique():
     for competitor in ["a", "b", "c"]:
@@ -129,19 +119,20 @@ for product in competitor_pricing_df["product"].unique():
                 f"competitor_{competitor}_price"
             ],
             label=f"{product} - competitor {competitor.upper()}",
-            color=f"C{product[-1]}",
+            color=f"C{product[-1]}",  # Consistent color per product across competitors
         )
 plt.xlabel("Date")
 plt.xticks(rotation=45)
 plt.ylabel("Price")
 plt.ylim(0, competitor_pricing_df.filter(like="price").max().max() + 10)
 plt.title("Competitor Prices for Each Product")
-# Put the legend outside the plot
-plt.legend(loc="upper left", bbox_to_anchor=(1, 1))
+plt.legend(loc="upper left", bbox_to_anchor=(1, 1))  # Legend outside plot to avoid overlap
 plt.show()
 
-# TODO: Fill in the part marked with ********** with a phrase such as "Think step by step."
-# Feel free to try variations!
+# ── EXPERIMENT 1: CoT vs No CoT ────────────────────────────────────────────────
+# We compare two system prompts that are identical except for "Think step by step."
+# This phrase encourages the model to reason through the problem before answering,
+# producing more structured and accurate analysis
 
 system_prompt_explicit_cot = """
 You are a meticulous Retail Demand Analyst.
@@ -155,6 +146,8 @@ You are a meticulous Retail Demand Analyst.
 Your task is to analyze provided sales data and promotion schedules to identify and explain significant sales spikes for specific SKUs.
 """
 
+# The user prompt is the same for both — only the system prompt differs
+# All four datasets are injected directly into the prompt as context
 user_prompt_analyze = f"""
 Analyze the data provided below and hypothesize causes for any observed sales spikes.
 
@@ -171,6 +164,7 @@ Competitor Pricing Data:
 {competitor_pricing_data}
 """
 
+# Send both prompts to the model and collect responses for side-by-side comparison
 print(f"Sending prompt to {MODEL} model...")
 explicit_cot_response_1 = get_completion(
     messages=[
@@ -190,7 +184,7 @@ no_explicit_cot_response_2 = get_completion(
 )
 print("Response received!\n")
 
-# We compare the explicit CoT and non-ex
+# Display both responses side by side so we can see the difference CoT makes
 display_responses(
     {
         "system_prompt": system_prompt_explicit_cot,
@@ -204,8 +198,11 @@ display_responses(
     },
 )
 
-# Let's add some more components to our CoT Prompt
-# TODO: Replace parts marked with a **********
+# ── EXPERIMENT 2: STRUCTURED CoT PROMPT ───────────────────────────────────────
+# Now we go further — instead of just "think step by step", we give the model:
+# 1. Explicit step-by-step instructions on what to analyze
+# 2. A required output format (structured analysis + JSON for the largest spike)
+# This makes the response both more accurate AND programmatically parseable
 
 system_prompt_cot = """
 You are a meticulous Retail Demand Analyst.
@@ -214,6 +211,9 @@ Your task is to analyze provided sales data and promotion schedules to identify 
 Think in steps.
 """
 
+# Detailed user prompt with clear instructions and a strict output format.
+# The {{}} double braces around the JSON template escape the f-string curly braces
+# so Python doesn't try to interpret them as variables.
 user_prompt_analyze = f"""
 ## INSTRUCTIONS:
 
@@ -281,9 +281,15 @@ cot_response = get_completion(
 print("Response received!\n")
 
 
+# ── PARSE THE STRUCTURED RESPONSE ─────────────────────────────────────────────
+# The model returns a mix of free-form analysis text and a JSON block.
+# This function splits them apart:
+# - Everything before ```json becomes the analysis text
+# - The JSON block is parsed into a Python dict for programmatic use
 def parse_analysis_and_largest_spike(response):
     import json
 
+    # Guard: if the model didn't follow the format, raise a clear error
     if "```json" not in response:
         print()
         print(response)
@@ -291,6 +297,7 @@ def parse_analysis_and_largest_spike(response):
             " ❌ No LARGEST SPIKE found in response. Looking for: \n\n```json"
         )
 
+    # Split on the json code fence to separate analysis text from JSON data
     analysis = response.split("```json")[0].strip()
     json_str = response.split("```json")[1].split("```")[0].strip()
     return analysis, json.loads(json_str)
@@ -298,11 +305,12 @@ def parse_analysis_and_largest_spike(response):
 
 analysis, largest_spike = parse_analysis_and_largest_spike(cot_response)
 
+# Render the analysis section as formatted Markdown in the notebook/terminal
 display(Markdown(analysis))
 
-# Show the largest spike
-# No changes needed in this cell
-
+# ── DISPLAY THE LARGEST SPIKE ──────────────────────────────────────────────────
+# Pretty-print the parsed JSON dict — this is the structured, machine-readable
+# output that could be passed to downstream systems or dashboards
 from pprint import pprint
 
 pprint(largest_spike)
